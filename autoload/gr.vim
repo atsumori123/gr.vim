@@ -6,9 +6,13 @@ let s:m_id = ""
 let s:match_id = 0
 let s:match_winid = 0
 
+"-------------------------------------------------------
 " gr用のハイライトグループを定義
-if empty(prop_type_get('gr'))
-	call prop_type_add('gr', {'highlight': 'Identifier'})
+"-------------------------------------------------------
+if !has('nvim')
+	if empty(prop_type_get('gr'))
+		call prop_type_add('gr', {'highlight': 'Identifier'})
+	endif
 endif
 
 "-------------------------------------------------------
@@ -16,6 +20,13 @@ endif
 "-------------------------------------------------------
 function! s:msg(hl, msg) abort
 	execute 'echohl ' . a:hl | echo a:msg | echohl None
+endfunction
+
+"-------------------------------------------------------
+" is_action
+"-------------------------------------------------------
+function! s:is_action() abort
+	return s:m_id
 endfunction
 
 "-------------------------------------------------------
@@ -39,76 +50,180 @@ function! s:make_menu() abort
 	let menu = []
 
 	" 検索パターン
-	call add(menu, s:str2dic('p. ', s:gr.p.value))
+	call add(menu, ['p. ', s:gr.p.value])
 
 	" 検索開始ディレクトリ
-	call add(menu, s:str2dic('d. ', s:gr.d.value))
+	call add(menu, ['d. ', s:gr.d.value])
 
 	" 検索フィルタ
-	call add(menu, s:str2dic('f. ', s:gr.f.value))
+	call add(menu, ['f. ', s:gr.f.value])
 
 	" 区切り
-	call add(menu, s:str2dic("", ""))
+	call add(menu, ['', ''])
 
 	" 単語検索
-	call add(menu, s:str2dic(printf("%-15s", 'w. Word'), gr#is_opt('w') ? "*" : ""))
+	call add(menu, [printf("%-15s", 'w. Word'), gr#is_opt('w') ? "*" : ""])
 
 	" 大文字/小文字
-	call add(menu, s:str2dic(printf("%-15s", 'i. Ignorecase'), gr#is_opt('i') ? "*" : ""))
+	call add(menu, [printf("%-15s", 'i. Ignorecase'), gr#is_opt('i') ? "*" : ""])
 
 	" 検索パターンのハイライト
-	call add(menu, s:str2dic(printf("%-15s", 'h. Highlight'), gr#is_opt('h') ? "*" : ""))
+	call add(menu, [printf("%-15s", 'h. Highlight'), gr#is_opt('h') ? "*" : ""])
 
 	" エンコード(rgのみ)
 	if g:gr_grepprg ==# 'rip grep'
-		call add(menu, s:str2dic(printf("%-15s", '1. Encoding'), gr#is_opt('e') ? "*" : ""))
+		call add(menu, [printf("%-15s", '1. Encoding'), gr#is_opt('e') ? "*" : ""])
 	endif
 
-	let s:m_id = "m"
-
 	return menu
+endfunction
+
+"-------------------------------------------------------
+" set_keymap_nvim
+"-------------------------------------------------------
+function! s:set_keymap_nvim() abort
+	let in_key  = ['G', 'g', 'p', 'd', 'h', 'w', 'i', 'h', '1', 'l', 'e', 'q', '<CR>',' <ESC>']
+	let out_key = ['G', 'g', 'p', 'd', 'h', 'w', 'i', 'h', '1', 'l', 'e', 'q', 'l',   'q']
+
+	for i in range(len(in_key))
+		execute 'nnoremap <buffer> <silent> <nowait> ' . in_key[i] . ' :<C-u>call <SID>popup_filter(0, ' . string(out_key[i]) . ')<CR>'
+	endfor
 endfunction
 
 "-------------------------------------------------------
 " open_popup
 "-------------------------------------------------------
 function! s:open_popup() abort
-	let s:menu = s:make_menu()
+	let s:m_id = "m"
 
-	let opts = {
-			\ 'border'		: [1,1,1,1],
-			\ 'borderchars'	: has('unix') ? [] : ['─','│','─','│','┌','┐','┘','└'],
-			\ 'padding'		: [1,2,1,2],
-			\ 'minwidth'	: 50,
-			\ 'minheight'	: len(s:menu),
-			\ 'cursorline'	: 1,
-			\ 'mapping'		: v:false,
-			\ 'title'		: printf(" G. %s ", g:gr_grepprg),
-			\ 'filter'		: function('s:popup_filter'),
-			\ 'callback'	: function('s:popup_callback'),
-			\ 'filtermode'	: 'n',
-			\ 'zindex'		: 1
-			\ }
+	if has('nvim')
+		let s:menu = map(s:make_menu(), '" " . v:val[0] . v:val[1]')
 
-	let _ = popup_menu(s:menu, opts)
+		" スクラッチバッファの作成
+		let bufnr = nvim_create_buf(v:false, v:true)
+
+		" テキストの流し込み
+		call nvim_buf_set_lines(bufnr, 0, -1, v:false,  s:menu)
+
+		let opts = {
+					\ 'title'	: printf(" G. %s ", g:gr_grepprg),
+					\ 'relative': 'cursor',
+					\ 'row'		: 1,
+					\ 'col'		: 0,
+					\ 'width'	: max(map(copy(s:menu), 'len(v:val)')) + 4,
+					\ 'height'	: len(s:menu),
+					\ 'style'	: 'minimal',
+					\ 'border'	: 'rounded'
+					\ }
+		let _ = nvim_open_win(bufnr, v:true, opts)
+
+		" キーマップを設定
+		call s:set_keymap_nvim()
+
+		syntax match gr_item /
+					\^\ p\.
+					\\|^\ d\.
+					\\|^\ f\.
+					\\|^\ w\.\ Word
+					\\|^\ i\.\ Ignorecase
+					\\|^\ h\.\ Highlight
+					\\|^\ 1\.\ Encoding
+					\/
+		highlight! def link gr_item Identifier
+
+		setlocal bufhidden=wipe
+		setlocal noswapfile
+		setlocal nowrap
+
+		" カーソル行の背景色を変えて行全体で選択しているように見せる
+		highlight FloatCursorLine guibg=#5B6389 ctermbg=DarkBlue
+		call nvim_win_set_option(0, 'cursorline', v:true)
+		call nvim_win_set_option(0, 'winhighlight', 'CursorLine:FloatCursorLine')
+
+		" カーソルボックスを消す。すべてのモード (a) でカーソル文字を非表示
+		" （ブロックのブレンド率を100にして透明化）にする
+		let s:save_guicursor = &guicursor
+		set guicursor=a:Cursor/lCursor-blinkon0
+		highlight Cursor blend=100
+
+		" フォーカスが外れたらフォーカスの形状を戻して
+		" フローティングウィンドウを閉じる(winid=0(現在のウィンドウ), force=1)
+		autocmd WinLeave <buffer> ++once
+					\ execute 'set guicursor=' . s:save_guicursor |
+					\ execute 'nohlsearch' |
+					\ call nvim_win_close(0, 1)
+
+	else
+		let s:menu = map(s:make_menu(), 's:str2dic(v:val[0], v:val[1])')
+
+		let opts = {
+				\ 'border'		: [1,1,1,1],
+				\ 'borderchars'	: has('unix') ? [] : ['─','│','─','│','┌','┐','┘','└'],
+				\ 'padding'		: [1,2,1,2],
+				\ 'minwidth'	: 50,
+				\ 'minheight'	: len(s:menu),
+				\ 'cursorline'	: 1,
+				\ 'mapping'		: v:false,
+				\ 'title'		: printf(" G. %s ", g:gr_grepprg),
+				\ 'filter'		: function('s:popup_filter'),
+				\ 'callback'	: function('s:popup_callback'),
+				\ 'filtermode'	: 'n',
+				\ 'zindex'		: 1
+				\ }
+
+		let _ = popup_menu(s:menu, opts)
+	endif
 endfunction
 
 "-------------------------------------------------------
-" rerender_popup
+" rerender_main
 "-------------------------------------------------------
-function! s:rerender_popup(winid, cursor_pos) abort
-	" メニューを作成
-	let s:menu = s:make_menu()
+function! s:rerender_main(winid, cursor_pos) abort
+	let s:m_id = "m"
 
-	" タイトルとメニューをバッファに設定
-	call popup_settext(a:winid, s:menu)
-	call popup_setoptions(a:winid, {'title' : printf(" G. %s ", g:gr_grepprg)})
+	if has('nvim')
+		" メニューを作成
+		let s:menu = map(s:make_menu(), '" " . v:val[0] . v:val[1]')
 
-	" メニューの項目数の変化を考慮してウィンドウの高さを再設定
-	call popup_move(a:winid, {'minheight' : len(s:menu)})
+		" タイトル、メニューの更新とウィンドウの高さを再設定
+		call nvim_win_set_config(a:winid, {
+					\ 'title'  : printf(" G. %s ", g:gr_grepprg),
+					\ 'height' : len(s:menu)
+					\ })
+		call nvim_buf_set_text(a:winid, 0, 0, -1, -1, s:menu)
 
-	" カーソルを指定のポジションに設定
-	call win_execute(a:winid, printf("call cursor(%d, 1)", a:cursor_pos))
+		" カーソルを指定のポジションに設定
+		call nvim_win_set_cursor(a:winid, [a:cursor_pos, 0])
+	else
+		" メニューを作成
+		let s:menu = map(s:make_menu(), 's:str2dic(v:val[0], v:val[1])')
+
+		" タイトル、メニューの更新とウィンドウの高さを再設定
+		call popup_settext(a:winid, s:menu)
+		call popup_setoptions(a:winid, {'title' : printf(" g. %s ", g:gr_grepprg)})
+		call popup_move(a:winid, {'minheight' : len(s:menu)})
+
+		" カーソルを指定のポジションに設定
+		call win_execute(a:winid, printf("call cursor(%d, 1)", a:cursor_pos))
+	endif
+endfunction
+
+"-------------------------------------------------------
+" rerender_line
+"-------------------------------------------------------
+function! s:rerender_line(winid, item) abort
+	let no	  = a:item.no - 1
+	let len	  = a:item.no <= 4 ? 2 : 14
+	let value = type(a:item.value) == v:t_number ? (a:item.value == 1 ? "*" : " ") : a:item.value 
+
+	" メニューを更新
+	if has('nvim')
+		let s:menu[no] = s:menu[no][:len] . value
+		call nvim_buf_set_text(a:winid, no, len + 2, no, -1, [value])
+	else
+		let s:menu[no].text = s:menu[no].text[:len] . value
+		call popup_settext(a:winid, s:menu)
+	endif
 endfunction
 
 "-------------------------------------------------------
@@ -122,12 +237,16 @@ function! s:show_history(winid, key, title) abort
 	" 画面IDを更新
 	let s:m_id = a:key
 
-	" タイトルとメニューを表示
-	call popup_settext(a:winid, item.old)
-	call popup_setoptions(a:winid, {'title' : printf(" %s history ", a:title)})
-
-	" カーソルを1行目に設定
-	call win_execute(a:winid, 'call cursor(1, 1)')
+	" タイトルとメニューの更新と、カーソルを1行目に設定する
+	if has('nvim')
+		call nvim_win_set_config(0, {'title'  : printf(" %s history ", a:title)})
+		call nvim_buf_set_text(0, 0, 0, -1, -1, map(copy(item.old), '" " . v:val'))
+		call nvim_win_set_cursor(0, [1, 0])
+	else
+		call popup_setoptions(a:winid, {'title' : printf(" %s history ", a:title)})
+		call popup_settext(a:winid, item.old)
+		call win_execute(a:winid, 'call cursor(1, 1)')
+	endif
 endfunction
 
 "-------------------------------------------------------
@@ -138,23 +257,30 @@ function! s:popup_filter(winid, key) abort
 	let key  = a:key ==# "\<CR>" ? "l" : a:key
 
 	" 行番号とキーを組み合わせてユニークなキーコードをつくる
-	call win_execute(a:winid, 'let w:lnum = line(".")')
-	let lnum = getwinvar(a:winid, 'lnum', 0)
+	let lnum =  has('nvim') ? line(".") : line('.', a:winid)
 	let unqkey = lnum . key
 
-	if s:m_id ==# 'm'
+	if s:is_action() ==# 'm'
 		if key ==# 'q'								" Exit
-			call popup_close(a:winid, -1)
+			if has('nvim')
+				close
+			else
+				call popup_close(a:winid, -1)
+			endif
 			return 1
 
 		elseif key ==# 'g'							" grep
 			" Run grep
-			call popup_close(a:winid, 0)
+			if has('nvim')
+				call s:popup_callback(a:winid, 0)
+			else
+				call popup_close(a:winid, 0)
+			endif
 			return 1
 
 		elseif key ==# 'G'							" grepprgの切り替え
 			call gr#grepcmd#change_grepprg()
-			call s:rerender_popup(a:winid, 1)
+			call s:rerender_main(a:winid, 1)
 			return 1
 
 		elseif key ==# 'p' || unqkey ==# '1e'		" 検索パターン
@@ -208,25 +334,27 @@ function! s:popup_filter(winid, key) abort
 
 	else
 		if key ==# 'h' || key ==# 'q'
-			let item = s:get_item(s:m_id)
+			let item = s:get_item(s:is_action())
 			if type(item) == v:t_dict
-				call s:rerender_popup(a:winid, item.no)
+				call s:rerender_main(a:winid, item.no)
 			endif
 			return 1
 
 		elseif key ==# 'l'
-			let item = s:get_item(s:m_id)
+			let item = s:get_item(s:is_action())
 			if type(item) == v:t_dict
 				let item.value = get(item.old, lnum - 1, "")
-				call s:rerender_popup(a:winid, item.no)
+				call s:rerender_main(a:winid, item.no)
 			endif
 			return 1
 
 		endif
 	endif
 
-	" Other, pass to normal filter
-	return popup_filter_menu(a:winid, a:key)
+	if !has('nvim')
+		" Other, pass to normal filter
+		return popup_filter_menu(a:winid, a:key)
+	endif
 endfunction
 
 "-------------------------------------------------------
@@ -254,9 +382,8 @@ function! s:input_search_pattern(winid) abort
 	" 検索パターンを更新
 	let item.value = instr
 
-	" メニューを更新
-	let s:menu[item.no - 1].text = s:menu[item.no - 1].text[:2] . item.value
-	call popup_settext(a:winid, s:menu)
+	" 表示をを更新
+	call s:rerender_line(a:winid, item)
 endfunction
 
 "-------------------------------------------------------
@@ -283,9 +410,8 @@ function! s:input_start_directory(winid) abort
 	let dir = fnamemodify(dir, ':p:h')
 	let item.value = dir
 
-	" メニューを更新
-	let s:menu[item.no - 1].text = s:menu[item.no - 1].text[:2] . item.value
-	call popup_settext(a:winid, s:menu)
+	" 表示をを更新
+	call s:rerender_line(a:winid, item)
 endfunction
 
 "-------------------------------------------------------
@@ -304,9 +430,8 @@ function! s:input_file_filter(winid) abort
 	" 検索フィルタを更新
 	let item.value = empty(instr) ? '*' : instr
 
-	" メニューを更新
-	let s:menu[item.no - 1].text = s:menu[item.no - 1].text[:2] . item.value
-	call popup_settext(a:winid, s:menu)
+	" 表示をを更新
+	call s:rerender_line(a:winid, item)
 endfunction
 
 "-------------------------------------------------------
@@ -319,9 +444,8 @@ function! s:toggle_option(winid, key) abort
 	" 設定を反転
 	let item.value = xor(item.value, 1)
 
-	" メニューを更新
-	let s:menu[item.no -1].text = s:menu[item.no -1].text[:14] . (item.value ? '*' : '')
-	call popup_settext(a:winid, s:menu)
+	" 表示をを更新
+	call s:rerender_line(a:winid, item)
 endfunction
 
 "-------------------------------------------------------
