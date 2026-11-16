@@ -565,6 +565,7 @@ endfunction
 function! gr#start(range, start, end) abort
 	let current_dir = expand('%:p:h')
 	let ext = expand('%:e')
+	let ext = ext =~? '\v^c(pp)$' ? "c,cpp" : ext
 	if !exists('s:gr')
 		let s:gr = {}
 		let s:gr.p = {'no':1, 'value':'', 'old': []}
@@ -572,7 +573,7 @@ function! gr#start(range, start, end) abort
 		let s:gr.f = {'no':3, 'value':'', 'old': [(empty(ext) ? '*' : ext), 'c,cpp', 'h', 'vim', '*']}
 		let s:gr.w = {'no':5, 'value':1}
 		let s:gr.i = {'no':6, 'value':0}
-		let s:gr.h = {'no':7, 'value':0}
+		let s:gr.h = {'no':7, 'value':1}
 		let s:gr.e = {'no':8, 'value':0}
 	endif
 
