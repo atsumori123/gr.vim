@@ -44,6 +44,13 @@ function! s:get_item(key) abort
 endfunction
 
 "-------------------------------------------------------
+" max_len
+"-------------------------------------------------------
+function! s:max_len(list) abort
+	return max(map(copy(a:list), 'len(v:val)'))
+endfunction
+
+"-------------------------------------------------------
 " make_menu
 "-------------------------------------------------------
 function! s:make_menu() abort
@@ -110,7 +117,7 @@ function! s:open_popup() abort
 					\ 'relative': 'cursor',
 					\ 'row'		: 1,
 					\ 'col'		: 0,
-					\ 'width'	: max(map(copy(s:menu), 'len(v:val)')) + 4,
+					\ 'width'	: <SID>max_len(s:menu) + 2,
 					\ 'height'	: len(s:menu),
 					\ 'style'	: 'minimal',
 					\ 'border'	: 'rounded'
@@ -188,7 +195,8 @@ function! s:rerender_main(winid, cursor_pos) abort
 		" タイトル、メニューの更新とウィンドウの高さを再設定
 		call nvim_win_set_config(a:winid, {
 					\ 'title'  : printf(" G. %s ", g:gr_grepprg),
-					\ 'height' : len(s:menu)
+					\ 'height' : len(s:menu),
+					\ 'width'  : <SID>max_len(s:menu) + 2,
 					\ })
 		call nvim_buf_set_text(a:winid, 0, 0, -1, -1, s:menu)
 
@@ -239,7 +247,10 @@ function! s:show_history(winid, key, title) abort
 
 	" タイトルとメニューの更新と、カーソルを1行目に設定する
 	if has('nvim')
-		call nvim_win_set_config(0, {'title'  : printf(" %s history ", a:title)})
+		call nvim_win_set_config(0, {
+					\ 'title' : printf(" %s history ", a:title),
+					\ 'width' : <SID>max_len(item.old) + 2
+					\ })
 		call nvim_buf_set_text(0, 0, 0, -1, -1, map(copy(item.old), '" " . v:val'))
 		call nvim_win_set_cursor(0, [1, 0])
 	else
