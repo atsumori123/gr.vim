@@ -51,6 +51,49 @@ function! s:max_len(list) abort
 endfunction
 
 "-------------------------------------------------------
+" toggle_cursor
+"-------------------------------------------------------
+function! s:toggle_cursor(on) abort
+	if !has('nvim')
+		return
+	endif
+
+	if a:on == v:true
+		if exists('s:save_guicursor')
+			execute 'set guicursor=' . s:save_guicursor |
+			call nvim_set_hl(0, 'Cursor', s:save_cursor_highlight) |
+		endif
+	else
+		if !exists('s:save_guicursor')
+			let s:save_guicursor = &guicursor
+			let s:save_cursor_highlight = nvim_get_hl(0, {'name': 'Cursor', 'link': v:true})
+		endif
+
+		" カーソルボックスを消す。すべてのモード (a) でカーソル文字を非表示
+		" （ブロックのブレンド率を100にして透明化）にする
+		set guicursor=a:Cursor/lCursor-blinkon0
+		highlight Cursor blend=100
+	endif
+endfunction
+
+"---------------------------------------------------------------
+" input
+"---------------------------------------------------------------
+function! s:input(prompt, ...)
+	call s:toggle_cursor(v:true)
+
+	let text = get(a:000, 0, "")
+	let completion = get(a:000, 1, "none")
+
+	let ret = completion == "none" ? input(a:prompt, text) : input(a:prompt, text, completion)
+	echo "\r" | echo ""
+
+	call s:toggle_cursor(v:false)
+
+	return ret
+endfunction
+
+"-------------------------------------------------------
 " make_menu
 "-------------------------------------------------------
 function! s:make_menu() abort
@@ -150,18 +193,13 @@ function! s:open_popup() abort
 		call nvim_win_set_option(0, 'cursorline', v:true)
 		call nvim_win_set_option(0, 'winhighlight', 'CursorLine:FloatCursorLine')
 
-		" カーソルボックスを消す。すべてのモード (a) でカーソル文字を非表示
-		" （ブロックのブレンド率を100にして透明化）にする
-		let s:save_guicursor = &guicursor
-		let s:save_cursor_highlight = nvim_get_hl(0, {'name': 'Cursor', 'link': v:true})
-		set guicursor=a:Cursor/lCursor-blinkon0
-		highlight Cursor blend=100
+		" カーソルを消す
+		call s:toggle_cursor(v:false)
 
 		" フォーカスが外れたらフォーカスの形状を戻して
 		" フローティングウィンドウを閉じる(winid=0(現在のウィンドウ), force=1)
 		autocmd WinLeave <buffer> ++once
-					\ execute 'set guicursor=' . s:save_guicursor |
-					\ call nvim_set_hl(0, 'Cursor', s:save_cursor_highlight) |
+					\ call s:toggle_cursor(v:true) |
 					\ execute 'nohlsearch' |
 					\ call nvim_win_close(0, 1)
 
@@ -240,6 +278,7 @@ function! s:rerender_line(winid, item) abort
 		setlocal modifiable
 		let s:menu[no] = s:menu[no][:len] . value
 		call nvim_buf_set_text(a:winid, no, len + 2, no, -1, [value])
+		call nvim_win_set_config(0, {'width' : <SID>max_len(s:menu) + 2 })
 		setlocal nomodifiable
 	else
 		let s:menu[no].text = s:menu[no].text[:len] . value
@@ -399,8 +438,7 @@ function! s:input_search_pattern(winid) abort
 	let item = s:get_item('p')
 	if type(item) != v:t_dict | return | endif
 
-	let instr = input('Search pattern: ', item.value)
-	echo "\r" | echo ""
+	let instr = s:input('Search pattern: ', item.value)
 
 	" 入力なしの場合は処理を中断
 	if empty(instr) | return | endif
@@ -419,8 +457,7 @@ function! s:input_start_directory(winid) abort
 	let item = s:get_item('d')
 	if type(item) != v:t_dict | return | endif
 
-	let dir = input('Search start directory: ', item.value, 'dir')
-	echo "\r" | echo ""
+	let dir = s:input('Search start directory: ', item.value, 'dir')
 
 	" 入力なしの場合は処理を中断
 	if empty(dir) | return | endif
@@ -447,8 +484,7 @@ function! s:input_file_filter(winid) abort
 	let item = s:get_item('f')
 	if type(item) != v:t_dict | return | endif
 
-	let instr = input('Search in files matching pattern: ')
-	echo "\r" | echo ""
+	let instr = s:input('Search in files matching pattern: ')
 
 	" 入力なしの場合は処理を中断
 	if empty(instr) | return | endif
