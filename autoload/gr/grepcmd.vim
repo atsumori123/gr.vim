@@ -132,7 +132,7 @@ function! gr#grepcmd#change_grepprg() abort
 	elseif g:gr_grepprg == 'git grep'
 		let g:gr_grepprg='rip grep'
 		set grepprg=rg\ --vimgrep\ --hidden
-		set grepformat=%f:%l:%m
+		set grepformat=%f:%l:%c:%m
 
 	" ripgrep --> vimgrep"
 	else
