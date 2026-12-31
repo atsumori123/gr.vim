@@ -57,7 +57,7 @@ function! s:make_menu() abort
 	let menu = []
 
 	" 検索パターン
-	call add(menu, ['p. ', s:gr.p.value])
+	call add(menu, ['s. ', s:gr.p.value])
 
 	" 検索開始ディレクトリ
 	call add(menu, ['d. ', s:gr.d.value])
@@ -89,8 +89,8 @@ endfunction
 " set_keymap_nvim
 "-------------------------------------------------------
 function! s:set_keymap_nvim() abort
-	let in_key  = ['G', 'g', 'p', 'd', 'h', 'w', 'i', 'h', '1', 'l', 'e', 'q', '<CR>',' <ESC>']
-	let out_key = ['G', 'g', 'p', 'd', 'h', 'w', 'i', 'h', '1', 'l', 'e', 'q', 'l',   'q']
+	let in_key  = ['G', 'g', 's', 'd', 'f', 'w', 'i', 'h', '1', 'l', 'e', 'q', '<CR>',' <ESC>']
+	let out_key = ['G', 'g', 's', 'd', 'f', 'w', 'i', 'h', '1', 'l', 'e', 'q', 'l',   'q']
 
 	for i in range(len(in_key))
 		execute 'nnoremap <buffer> <silent> <nowait> ' . in_key[i] . ' :<C-u>call <SID>popup_filter(0, ' . string(out_key[i]) . ')<CR>'
@@ -124,11 +124,14 @@ function! s:open_popup() abort
 					\ }
 		let _ = nvim_open_win(bufnr, v:true, opts)
 
+		" 変更禁止
+		setlocal nomodifiable
+
 		" キーマップを設定
 		call s:set_keymap_nvim()
 
 		syntax match gr_item /
-					\^\ p\.
+					\^\ s\.
 					\\|^\ d\.
 					\\|^\ f\.
 					\\|^\ w\.\ Word
@@ -150,6 +153,7 @@ function! s:open_popup() abort
 		" カーソルボックスを消す。すべてのモード (a) でカーソル文字を非表示
 		" （ブロックのブレンド率を100にして透明化）にする
 		let s:save_guicursor = &guicursor
+		let s:save_cursor_highlight = nvim_get_hl(0, {'name': 'Cursor', 'link': v:true})
 		set guicursor=a:Cursor/lCursor-blinkon0
 		highlight Cursor blend=100
 
@@ -157,6 +161,7 @@ function! s:open_popup() abort
 		" フローティングウィンドウを閉じる(winid=0(現在のウィンドウ), force=1)
 		autocmd WinLeave <buffer> ++once
 					\ execute 'set guicursor=' . s:save_guicursor |
+					\ call nvim_set_hl(0, 'Cursor', s:save_cursor_highlight) |
 					\ execute 'nohlsearch' |
 					\ call nvim_win_close(0, 1)
 
@@ -192,6 +197,9 @@ function! s:rerender_main(winid, cursor_pos) abort
 		" メニューを作成
 		let s:menu = map(s:make_menu(), '" " . v:val[0] . v:val[1]')
 
+		" 変更許可
+		setlocal modifiable
+
 		" タイトル、メニューの更新とウィンドウの高さを再設定
 		call nvim_win_set_config(a:winid, {
 					\ 'title'  : printf(" G. %s ", g:gr_grepprg),
@@ -202,6 +210,9 @@ function! s:rerender_main(winid, cursor_pos) abort
 
 		" カーソルを指定のポジションに設定
 		call nvim_win_set_cursor(a:winid, [a:cursor_pos, 0])
+
+		" 変更禁止
+		setlocal nomodifiable
 	else
 		" メニューを作成
 		let s:menu = map(s:make_menu(), 's:str2dic(v:val[0], v:val[1])')
@@ -226,8 +237,10 @@ function! s:rerender_line(winid, item) abort
 
 	" メニューを更新
 	if has('nvim')
+		setlocal modifiable
 		let s:menu[no] = s:menu[no][:len] . value
 		call nvim_buf_set_text(a:winid, no, len + 2, no, -1, [value])
+		setlocal nomodifiable
 	else
 		let s:menu[no].text = s:menu[no].text[:len] . value
 		call popup_settext(a:winid, s:menu)
@@ -247,12 +260,14 @@ function! s:show_history(winid, key, title) abort
 
 	" タイトルとメニューの更新と、カーソルを1行目に設定する
 	if has('nvim')
+		setlocal modifiable
 		call nvim_win_set_config(0, {
 					\ 'title' : printf(" %s history ", a:title),
 					\ 'width' : <SID>max_len(item.old) + 2
 					\ })
 		call nvim_buf_set_text(0, 0, 0, -1, -1, map(copy(item.old), '" " . v:val'))
 		call nvim_win_set_cursor(0, [1, 0])
+		setlocal nomodifiable
 	else
 		call popup_setoptions(a:winid, {'title' : printf(" %s history ", a:title)})
 		call popup_settext(a:winid, item.old)
@@ -294,7 +309,7 @@ function! s:popup_filter(winid, key) abort
 			call s:rerender_main(a:winid, 1)
 			return 1
 
-		elseif key ==# 'p' || unqkey ==# '1e'		" 検索パターン
+		elseif key ==# 's' || unqkey ==# '1e'		" 検索パターン
 			call s:input_search_pattern(a:winid)
 			return 1
 
